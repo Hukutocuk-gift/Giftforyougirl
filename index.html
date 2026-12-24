@@ -2,373 +2,262 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Для тебя ❤️</title>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Для тебя</title>
 <style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-html, body {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  background: #000;
-}
-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#030204}
+canvas{display:block;width:100%;height:100%}
 </style>
 </head>
 <body>
+<canvas id="rose"></canvas>
 
-<script type="module">
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+<script>
+const canvas = document.getElementById("rose");
+const ctx = canvas.getContext("2d");
 
-const tg = window.Telegram && window.Telegram.WebApp;
-if (tg) {
-  try {
-    tg.ready();
-    tg.expand();
-    tg.setBackgroundColor('#000000');
-    tg.setHeaderColor('#000000');
-  } catch (_) {}
+let W, H, DPR;
+let particles = [];
+let rotation = 0;
+let startTime = performance.now();
+
+const WORD = "для тебя";
+const TAU = Math.PI * 2;
+
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = innerWidth;
+  H = innerHeight;
+  canvas.width = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  createRose();
 }
 
-const params = new URLSearchParams(location.search);
-const phrase = (params.get('text') || 'для тебя').trim() || 'для тебя';
-const toName = (params.get('to') || '').trim();
-if (toName) {
-  document.title = `Для ${toName} ❤️`;
-}
-
-// -------------------------
-// СЦЕНА
-// -------------------------
-
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x000000);
-
-const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 1, 3000);
-const renderer = new THREE.WebGLRenderer({
-  antialias: true,
-  powerPreference: 'high-performance'
-});
-
-function updateCameraDistance() {
-  const aspect = innerWidth / Math.max(1, innerHeight);
-  const fitFactor = aspect < 0.7 ? 1.25 : 1.0;
-  camera.position.z = 920 * fitFactor;
-}
-
-function resize() {
-  camera.aspect = innerWidth / Math.max(1, innerHeight);
-  updateCameraDistance();
-  camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-  renderer.setSize(innerWidth, innerHeight);
-}
-
-updateCameraDistance();
-resize();
-renderer.setClearColor(0x000000);
-document.body.appendChild(renderer.domElement);
-
-// -------------------------
-// ТЕКСТУРА НАДПИСЕЙ
-// -------------------------
-
-const textCanvas = document.createElement('canvas');
-textCanvas.width = 512;
-textCanvas.height = 128;
-
-const tc = textCanvas.getContext('2d');
-tc.clearRect(0, 0, 512, 128);
-tc.font = 'bold 68px monospace';
-tc.textAlign = 'center';
-tc.textBaseline = 'middle';
-tc.fillStyle = '#ffffff';
-tc.fillText(phrase.slice(0, 18), 256, 65);
-
-const texture = new THREE.CanvasTexture(textCanvas);
-texture.colorSpace = THREE.SRGBColorSpace;
-texture.minFilter = THREE.LinearFilter;
-texture.magFilter = THREE.LinearFilter;
-
-// -------------------------
-// ГЕНЕРАТОР ЦВЕТКА
-// -------------------------
-
-const vertices = [];
-const offsets = [];
-const uvs = [];
-const colors = [];
-const indices = [];
-
-let vertexCount = 0;
-
-function rand(n) {
-  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+function randSeed(seed){
+  let x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
 }
 
-function addWord(x, y, z, seed, layer, u, v) {
-  const id = vertexCount;
+function addParticle(x,y,z,color,size,angle,seed){
+  particles.push({x,y,z,color,size,angle,seed});
+}
 
-  const width = 46 + rand(seed) * 12;
-  const height = width * 0.25;
+/* Лепестки розы */
+function createPetal(layer,index,count){
+  const phi = index / count * TAU + layer * 0.37;
+  const inner = layer === 0;
+  const length = [0.48,0.67,0.83,0.98,1.08][layer];
+  const base = [0.02,0.13,0.25,0.37,0.46][layer];
+  const width = [0.34,0.39,0.43,0.42,0.38][layer];
+  const rise = [0.42,0.27,0.13,0.035,-0.015][layer];
 
-  let r = 1;
-  let g = 0.025 + layer * 0.018;
-  let b = 0.25 + layer * 0.055;
+  const rows = 22;
+  const cols = 19;
 
-  const edge = Math.pow(Math.abs(v), 3) * 0.45;
-  const tip = Math.pow(u, 5) * 0.35;
+  for(let a=0;a<rows;a++){
+    for(let b=0;b<cols;b++){
+      const u=(a+0.15+randSeed(layer*10000+index*500+a*31+b))*0.96/rows;
+      const v=((b+randSeed(layer*9000+index*700+a*17+b*3))/cols)*2-1;
 
-  g += edge * 0.65 + tip * 0.5;
-  b += edge * 0.5 + tip * 0.5;
+      const spread = Math.sin(Math.PI*u);
+      const lateral = v * width * spread;
+      const r = base + length*u;
 
-  if (rand(seed + 500) > 0.94) {
-    r = 1;
-    g = 0.78;
-    b = 0.92;
+      const theta = phi + lateral/(r+0.18);
+      const x = Math.cos(theta)*r;
+      const y = Math.sin(theta)*r;
+
+      const curl = Math.pow(Math.abs(v),1.7);
+      const edgeLift = curl * (0.10 + layer*0.012) * spread;
+      const dome = Math.sin(Math.PI*u)*0.10;
+      const z = rise*(1-u) + dome + edgeLift - u*u*0.035;
+
+      const light = 0.5 + 0.5*Math.sin(theta*2 + u*4 + layer);
+      const edge = Math.abs(v);
+      let color;
+
+      if(layer===0){
+        color = light>0.55 ? "#ffd0df" : "#f48aaa";
+      }else if(light>0.77 && edge<0.7){
+        color = "#ffd1e1";
+      }else if(light>0.45){
+        color = edge>0.82 ? "#a92e58" : "#ed83a5";
+      }else{
+        color = edge>0.78 ? "#70213e" : "#c94f78";
+      }
+
+      const size = 5.2 + randSeed(layer*3000+index*99+a*7+b)*2.1;
+      const angle = theta + Math.PI/2 + v*0.16;
+
+      addParticle(x,y,z,color,size,angle,
+        randSeed(layer*7000+index*300+a*30+b));
+    }
+  }
+}
+
+function createStem(){
+  // Стебель
+  for(let i=0;i<100;i++){
+    const t=i/100;
+    const z=-1.55+t*1.65;
+    const x=0.045*Math.sin(t*3);
+    const y=0.02*Math.cos(t*3);
+
+    for(let j=0;j<3;j++){
+      const a=j/3*TAU;
+      addParticle(
+        x+Math.cos(a)*0.035,
+        y+Math.sin(a)*0.035,
+        z,
+        j===0?"#6da85c":"#3f8149",
+        5.1,
+        a,
+        randSeed(i*7+j)
+      );
+    }
   }
 
-  const col = [r, g, Math.min(b, 1)];
+  // Листья
+  function leaf(side){
+    for(let i=0;i<90;i++){
+      const t=i/90;
+      for(let j=0;j<5;j++){
+        const v=(j/4-0.5);
+        const x=side*(0.08+t*0.68);
+        const y=v*0.22*Math.sin(Math.PI*t);
+        const z=-0.92+t*0.30+Math.abs(v)*0.09;
+        addParticle(
+          x,
+          y,
+          z,
+          Math.abs(v)>0.35?"#39764a":"#65a45b",
+          4.8,
+          side*0.2+v*0.2,
+          randSeed(i*11+j+side*100)
+        );
+      }
+    }
+  }
+  leaf(-1);
+  leaf(1);
+}
 
-  const corners = [
-    [-width / 2, -height / 2, 0, 0],
-    [ width / 2, -height / 2, 1, 0],
-    [ width / 2,  height / 2, 1, 1],
-    [-width / 2,  height / 2, 0, 1]
+function createRose(){
+  particles=[];
+  const layers=[
+    {count:5},
+    {count:7},
+    {count:9},
+    {count:11},
+    {count:12}
   ];
 
-  for (const c of corners) {
-    vertices.push(x, y, z);
-    offsets.push(c[0], c[1]);
-    uvs.push(c[2], c[3]);
-    colors.push(...col);
+  layers.forEach((layer,l)=>{
+    for(let i=0;i<layer.count;i++){
+      createPetal(l,i,layer.count);
+    }
+  });
+
+  createStem();
+}
+
+/* Перспективная проекция и отрисовка */
+function render(now){
+  requestAnimationFrame(render);
+
+  const elapsed=(now-startTime)/1000;
+  const cycle=26;
+  const phase=elapsed%cycle;
+
+  // Плавное вращение без смены сцен
+  rotation += 0.0025;
+
+  ctx.clearRect(0,0,W,H);
+
+  const scale=Math.min(W,H)*0.36;
+  const centerX=W/2;
+  const centerY=H*0.53;
+
+  // Плавное появление и растворение
+  let visibility=1;
+  if(phase<2) visibility=phase/2;
+  if(phase>19) visibility=Math.max(0,1-(phase-19)/6);
+
+  const cos=Math.cos(rotation);
+  const sin=Math.sin(rotation);
+
+  const projected=[];
+
+  for(const p of particles){
+    const rx=p.x*cos-p.y*sin;
+    const depth=p.x*sin+p.y*cos;
+
+    // Небольшой наклон камеры
+    const perspective=1/(1+depth*0.13);
+    const sx=centerX+rx*scale*perspective;
+    const sy=centerY-(p.z-depth*0.24)*scale*perspective;
+
+    // Движение частиц при растворении
+    const dissolve=phase>19?(phase-19)/7:0;
+    const noise=(randSeed(p.seed*1000+Math.floor(phase*20))-0.5);
+    const drift=dissolve*dissolve*noise*scale*0.7;
+
+    const alpha=visibility*
+      (0.84+0.16*Math.sin(now*0.0015+p.seed*20));
+
+    if(alpha<=0.01) continue;
+
+    const angle=p.angle-rotation*0.35;
+
+    projected.push({
+      x:sx+drift,
+      y:sy-drift*0.4,
+      depth,
+      size:p.size*perspective,
+      color:p.color,
+      angle,
+      alpha
+    });
   }
 
-  indices.push(id, id + 1, id + 2, id, id + 2, id + 3);
-  vertexCount += 4;
-}
+  // Сначала дальние частицы, затем ближние
+  projected.sort((a,b)=>a.depth-b.depth);
 
-function createPetal(angle, config, id) {
-  const { length, width, base, depth, tilt } = config;
-  let index = 0;
+  for(const p of projected){
+    ctx.save();
+    ctx.translate(p.x,p.y);
+    ctx.rotate(p.angle);
+    ctx.globalAlpha=p.alpha;
+    ctx.font=`600 ${p.size}px Arial, sans-serif`;
+    ctx.textAlign="center";
+    ctx.textBaseline="middle";
 
-  const rows = 38;
-  const columns = 13;
+    ctx.shadowColor=p.color;
+    ctx.shadowBlur=2.5;
+    ctx.fillStyle=p.color;
+    ctx.fillText(WORD,0,0);
+    ctx.restore();
+  }
 
-  for (let i = 0; i <= rows; i++) {
-    const u = i / rows;
+  // Лёгкое свечение вокруг розы
+  if(visibility>0.1){
+    const glow=ctx.createRadialGradient(
+      centerX,centerY-scale*0.18,scale*0.05,
+      centerX,centerY-scale*0.18,scale*0.95
+    );
+    glow.addColorStop(0,`rgba(190,55,105,${0.055*visibility})`);
+    glow.addColorStop(1,"rgba(0,0,0,0)");
 
-    for (let j = 0; j <= columns; j++) {
-      const v = -1 + (2 * j) / columns;
-      const seed = id * 100000 + index++;
-
-      const uu = Math.max(0.01, Math.min(0.99, u + (rand(seed) - 0.5) * 0.018));
-      const vv = v + (rand(seed + 3) - 0.5) * 0.035;
-      const s = Math.pow(Math.sin(Math.PI * uu), 0.72);
-
-      const petalWidth = width * s * (0.82 + 0.18 * uu);
-      const radial = base + length * uu;
-      const side = vv * petalWidth;
-
-      let z =
-        depth +
-        38 * Math.sin(Math.PI * uu) -
-        32 * vv * vv * s +
-        15 * Math.pow(uu, 5) * Math.abs(vv) +
-        tilt * uu +
-        9 * vv * Math.sin(Math.PI * uu);
-
-      z += 3 * Math.sin(vv * 8 + id) * Math.pow(s, 2);
-
-      const x = radial * Math.cos(angle) - side * Math.sin(angle);
-      const y = radial * Math.sin(angle) + side * Math.cos(angle);
-
-      addWord(x, y, z, seed, config.layer, uu, vv);
-    }
+    ctx.fillStyle=glow;
+    ctx.fillRect(0,0,W,H);
   }
 }
 
-// Внешние лепестки
-const outer = { length: 158, width: 61, base: 5, depth: -15, tilt: -12, layer: 0 };
-for (let i = 0; i < 12; i++) {
-  const a = (i * Math.PI * 2) / 12 + (rand(i + 10) - 0.5) * 0.12;
-  createPetal(a, {
-    ...outer,
-    length: outer.length + rand(i + 30) * 15,
-    width: outer.width + rand(i + 60) * 10,
-    depth: outer.depth + rand(i + 90) * 8
-  }, i);
-}
-
-// Средние лепестки
-const middle = { length: 128, width: 51, base: 2, depth: 13, tilt: 8, layer: 1 };
-for (let i = 0; i < 9; i++) {
-  const a = (i * Math.PI * 2) / 9 + 0.19;
-  createPetal(a, {
-    ...middle,
-    length: middle.length + rand(i + 120) * 15,
-    width: middle.width + rand(i + 140) * 8,
-    depth: middle.depth + rand(i + 160) * 8
-  }, i + 20);
-}
-
-// Внутренние лепестки
-const inner = { length: 94, width: 42, base: 0, depth: 31, tilt: 15, layer: 2 };
-for (let i = 0; i < 8; i++) {
-  const a = (i * Math.PI * 2) / 8 + 0.38;
-  createPetal(a, inner, i + 40);
-}
-
-// Маленькие лепестки сердцевины
-for (let i = 0; i < 6; i++) {
-  createPetal(
-    (i * Math.PI * 2) / 6,
-    { length: 57, width: 27, base: 0, depth: 49, tilt: 12, layer: 3 },
-    i + 60
-  );
-}
-
-// Сердцевина
-for (let i = 0; i < 650; i++) {
-  const a = i * 2.399963;
-  const r = Math.sqrt(rand(i + 9000)) * 39;
-  const x = Math.cos(a) * r;
-  const y = Math.sin(a) * r;
-  const z = 45 + 18 * (1 - r / 39) + rand(i + 10000) * 12;
-  addWord(x, y, z, i + 80000, 4, rand(i + 11000), rand(i + 12000) * 2 - 1);
-}
-
-// -------------------------
-// ГЕОМЕТРИЯ И GPU SHADERS
-// -------------------------
-
-const geometry = new THREE.BufferGeometry();
-geometry.setAttribute('aCenter', new THREE.Float32BufferAttribute(vertices, 3));
-geometry.setAttribute('aOffset', new THREE.Float32BufferAttribute(offsets, 2));
-geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-geometry.setAttribute('aColor', new THREE.Float32BufferAttribute(colors, 3));
-geometry.setIndex(indices);
-
-const material = new THREE.ShaderMaterial({
-  uniforms: {
-    uTime: { value: 0 },
-    uMap: { value: texture }
-  },
-  vertexShader: `
-    uniform float uTime;
-
-    attribute vec3 aCenter;
-    attribute vec2 aOffset;
-    attribute vec3 aColor;
-
-    varying vec2 vUv;
-    varying vec3 vColor;
-    varying float vAlpha;
-
-    void main() {
-      float t = uTime;
-
-      float ax = 0.35 + sin(t * 0.32) * 0.25;
-      float ay = t * 0.28;
-      float az = sin(t * 0.19) * 0.09;
-
-      vec3 p = aCenter;
-
-      float y1 = p.y * cos(ax) - p.z * sin(ax);
-      float z1 = p.y * sin(ax) + p.z * cos(ax);
-
-      float x2 = p.x * cos(ay) + z1 * sin(ay);
-      float z2 = -p.x * sin(ay) + z1 * cos(ay);
-
-      float x3 = x2 * cos(az) - y1 * sin(az);
-      float y3 = x2 * sin(az) + y1 * cos(az);
-
-      vec4 mv = modelViewMatrix * vec4(x3, y3, z2, 1.0);
-      mv.xy += aOffset;
-
-      gl_Position = projectionMatrix * mv;
-
-      vUv = uv;
-      vColor = aColor;
-      vAlpha = 0.91 + 0.09 * sin(t * 1.1 + aCenter.x * 0.03);
-    }
-  `,
-  fragmentShader: `
-    uniform sampler2D uMap;
-
-    varying vec2 vUv;
-    varying vec3 vColor;
-    varying float vAlpha;
-
-    void main() {
-      vec4 tex = texture2D(uMap, vUv);
-      if (tex.a < 0.04) discard;
-      gl_FragColor = vec4(vColor * tex.rgb, tex.a * vAlpha);
-    }
-  `,
-  transparent: true,
-  depthTest: true,
-  depthWrite: false,
-  blending: THREE.AdditiveBlending
-});
-
-const flower = new THREE.Mesh(geometry, material);
-flower.frustumCulled = false;
-scene.add(flower);
-
-// -------------------------
-// МЯГКИЙ СВЕТ
-// -------------------------
-
-const glowCanvas = document.createElement('canvas');
-glowCanvas.width = 256;
-glowCanvas.height = 256;
-
-const gc = glowCanvas.getContext('2d');
-const gradient = gc.createRadialGradient(128, 128, 0, 128, 128, 128);
-gradient.addColorStop(0, 'rgba(255, 0, 100, 0.22)');
-gradient.addColorStop(0.4, 'rgba(255, 0, 100, 0.08)');
-gradient.addColorStop(1, 'rgba(255, 0, 100, 0)');
-
-gc.fillStyle = gradient;
-gc.fillRect(0, 0, 256, 256);
-
-const glowTexture = new THREE.CanvasTexture(glowCanvas);
-const glow = new THREE.Sprite(
-  new THREE.SpriteMaterial({
-    map: glowTexture,
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  })
-);
-
-glow.scale.set(430, 430, 1);
-glow.position.z = -50;
-scene.add(glow);
-
-// -------------------------
-// АНИМАЦИЯ
-// -------------------------
-
-const clock = new THREE.Clock();
-
-function animate() {
-  requestAnimationFrame(animate);
-  const t = clock.getElapsedTime();
-  material.uniforms.uTime.value = t;
-  glow.material.opacity = 0.75 + Math.sin(t * 0.8) * 0.12;
-  renderer.render(scene, camera);
-}
-
-animate();
-addEventListener('resize', resize);
+window.addEventListener("resize",resize);
+resize();
+requestAnimationFrame(render);
 </script>
 </body>
 </html>
