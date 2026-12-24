@@ -4,138 +4,108 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>bloom</title>
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
-      width: 100%;
-      height: 100%;
+      width: 100%; height: 100%;
       background: #07070a;
       overflow: hidden;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
-    canvas {
-      display: block;
-      width: 100vw;
-      height: 100vh;
+    canvas { display: block; width: 100vw; height: 100vh; }
+    .dbg {
+      position: fixed; top: 10px; left: 10px; z-index: 10;
+      padding: 4px 8px; border-radius: 6px;
+      background: rgba(0,0,0,0.7); color: #ff69b4; font-size: 11px;
     }
     .hud {
-      position: fixed;
-      left: 12px;
-      right: 12px;
-      bottom: 12px;
+      position: fixed; left: 12px; right: 12px; bottom: 12px;
       background: rgba(16, 16, 22, 0.86);
       border: 1px solid rgba(255, 255, 255, 0.09);
-      border-radius: 10px;
-      padding: 8px 12px;
-      color: #b7b7c8;
-      font-size: 11px;
-      line-height: 1.4;
-      pointer-events: none;
+      border-radius: 10px; padding: 8px 12px;
+      color: #b7b7c8; font-size: 11px; pointer-events: none;
     }
     .hud span { color: #ff69b4; }
   </style>
 </head>
 <body>
+  <div class="dbg" id="dbg">booting...</div>
   <canvas id="c"></canvas>
   <div class="hud" id="hud"><span>bloom.py</span> · rendering ASCII rose</div>
   <script>
-    (function () {
-      const tg = window.Telegram && window.Telegram.WebApp;
-      if (tg) {
-        try {
-          tg.ready();
-          tg.expand();
-        } catch (_) {}
+    const dbg = document.getElementById('dbg');
+    window.addEventListener('error', (e) => {
+      dbg.textContent = 'err: ' + (e.message || 'script error');
+    });
+
+    const params = new URLSearchParams(location.search);
+    const phrase = ((params.get('text') || 'для тебя').trim() || 'для тебя') + ' ';
+    const toName = params.get('to');
+    if (toName) {
+      document.getElementById('hud').innerHTML = '<span>bloom.py</span> · for ' + toName.replace(/[<>&"]/g, '');
+    }
+
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let w = 360, h = 640, dpr = 1;
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = window.innerWidth || document.documentElement.clientWidth || 360;
+      h = window.innerHeight || document.documentElement.clientHeight || 640;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resize();
+    addEventListener('resize', resize);
+
+    const t0 = performance.now();
+    let frames = 0;
+
+    function draw(now) {
+      frames++;
+      const t = (now - t0) / 1000;
+      ctx.fillStyle = '#07070a';
+      ctx.fillRect(0, 0, w, h);
+
+      const cx = w * 0.5;
+      const cy = h * 0.46;
+      const rMax = Math.min(w, h) * 0.36;
+
+      // Мягкое свечение центра
+      const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, rMax * 1.1);
+      grad.addColorStop(0, 'rgba(255, 105, 180, 0.35)');
+      grad.addColorStop(1, 'rgba(7, 7, 10, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rMax * 1.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Лепестки из символов
+      const petals = 140;
+      ctx.font = '14px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (let i = 0; i < petals; i++) {
+        const k = i / petals;
+        const angle = i * 2.39996 + t * 0.6; // золотой угол
+        const rad = Math.sqrt(k) * rMax * (0.75 + 0.25 * Math.sin(t * 2 + k * 6));
+        const x = cx + Math.cos(angle) * rad;
+        const y = cy + Math.sin(angle) * rad;
+        const ch = phrase[i % phrase.length];
+        const hue = 325 + k * 30;
+        ctx.fillStyle = `hsl(${hue}, 95%, ${45 + k * 30}%)`;
+        ctx.fillText(ch, x, y);
       }
 
-      const params = new URLSearchParams(location.search);
-      const rawPhrase = (params.get('text') || 'для тебя').trim() || 'для тебя';
-      const phrase = rawPhrase + ' ';
-      const toName = params.get('to');
-      const hudEl = document.getElementById('hud');
-
-      function escapeHtml(s) {
-        return String(s).replace(/[&<>"']/g, function (m) {
-          return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m];
-        });
+      if (frames % 15 === 1) {
+        dbg.textContent = `js ok · f=${frames}`;
       }
-
-      if (toName && hudEl) {
-        hudEl.innerHTML = '<span>bloom.py</span> · for ' + escapeHtml(toName);
-      }
-
-      const canvas = document.getElementById('c');
-      const ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
-      if (!canvas || !ctx) {
-        if (hudEl) hudEl.textContent = 'Canvas недоступен в этом браузере';
-        return;
-      }
-
-      let w = 360;
-      let h = 640;
-      let dpr = 1;
-
-      function resize() {
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
-        w = Math.max(240, window.innerWidth || document.documentElement.clientWidth || 360);
-        h = Math.max(320, window.innerHeight || document.documentElement.clientHeight || 640);
-        canvas.width = Math.round(w * dpr);
-        canvas.height = Math.round(h * dpr);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      }
-
-      window.addEventListener('resize', resize);
-      resize();
-
-      const cols = 42;
-      const rows = 54;
-      const particles = [];
-
-      function spawnBurst(cx, cy) {
-        particles.length = 0;
-        for (let i = 0; i < 160; i++) {
-          const a = Math.random() * Math.PI * 2;
-          const sp = 0.8 + Math.random() * 3.2;
-          particles.push({
-            x: cx + (Math.random() - 0.5) * 48,
-            y: cy + (Math.random() - 0.5) * 48,
-            vx: Math.cos(a) * sp,
-            vy: Math.sin(a) * sp - 0.6,
-            alpha: 1,
-            ch: phrase[i % phrase.length],
-            hue: 325 + Math.random() * 25
-          });
-        }
-      }
-
-      const start = performance.now();
-      let burstDone = false;
-
-      function frame(now) {
-        const t = (now - start) / 1000;
-        const cycle = t % 13;
-
-        ctx.fillStyle = 'rgba(7, 7, 10, 0.30)';
-        ctx.fillRect(0, 0, w, h);
-
-        const cellW = w / cols;
-        const cellH = h / rows;
-        const fs = Math.max(9, Math.min(cellW * 1.05, cellH * 0.95));
-        ctx.font = fs + 'px monospace';
-        ctx.textBaseline = 'top';
-
-        if (cycle < 9.5) {
-          burstDone = false;
-          const bloom = Math.min(1, 0.38 + cycle / 3.2);
-          const rot = t * 0.45;
-          const minSide = Math.min(w, h);
-          const rx = minSide * 0.44;
-          const ry = minSide * 0.44;
-          const cx = w * 0.5;
-          const cy = h * 0.46;
-
-          for (let y = 0; y < rows; y++) {
-            const py = y * cellH;
-            const ny = (py - cy) / ry;
-            for (let x =
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+  </script>
+</body>
+</html>
