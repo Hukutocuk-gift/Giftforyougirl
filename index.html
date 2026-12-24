@@ -1,185 +1,177 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Для тебя</title>
 <style>
-  *{box-sizing:border-box}
-  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#030205}
-  canvas{display:block;width:100%;height:100%}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#030205}
+canvas{width:100%;height:100%;display:block}
 </style>
 </head>
 <body>
-<canvas id="scene"></canvas>
+<canvas id="canvas"></canvas>
 <script>
-(() => {
-  "use strict";
-  const canvas = document.getElementById("scene");
-  const ctx = canvas.getContext("2d", { alpha:false });
-  const TAU = Math.PI * 2;
-  const WORD = "для тебя";
-  let w=0,h=0,dpr=1, particles=[], start=performance.now();
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+const WORD="для тебя";
+const TAU=Math.PI*2;
+let W,H,D,particles=[];
+let start=performance.now();
 
-  function hash(n){
-    const x=Math.sin(n*127.1+311.7)*43758.5453123;
-    return x-Math.floor(x);
+function resize(){
+ D=Math.min(devicePixelRatio||1,2);
+ W=innerWidth;H=innerHeight;
+ canvas.width=W*D;canvas.height=H*D;
+ ctx.setTransform(D,0,0,D,0,0);
+ build();
+}
+
+function rand(n){
+ let x=Math.sin(n*127.1+311.7)*43758.5453;
+ return x-Math.floor(x);
+}
+
+function add(x,y,z,color,size,phase){
+ particles.push({x,y,z,color,size,phase});
+}
+
+function petal(layer,index,count){
+ const angle=index/count*TAU+layer*.31;
+ const lengths=[.34,.49,.63,.75,.80];
+ const widths=[.24,.29,.34,.37,.35];
+ const height=[.30,.20,.10,.02,-.04];
+ for(let i=0;i<27;i++){
+  const u=(i+.5)/27;
+  for(let j=0;j<19;j++){
+   const v=(j/18-.5)*2;
+   const spread=Math.sin(Math.PI*u);
+   const r=.07+lengths[layer]*u;
+   const side=v*widths[layer]*spread;
+   const x=Math.cos(angle)*r-Math.sin(angle)*side;
+   const y=Math.sin(angle)*r+Math.cos(angle)*side;
+   const z=height[layer]+spread*.12-Math.abs(v)*.07+u*u*.05;
+   const edge=Math.abs(v);
+   let color;
+   if(layer===0) color=edge>.6?"#f58eae":"#ffd4e1";
+   else if(edge>.85) color="#a52c55";
+   else if(Math.sin(angle+u*5)>0) color="#ffb5cc";
+   else color="#df648b";
+   add(x,y,z,color,5.6+rand(layer*10000+i*100+j)*1.5,angle+u);
   }
+ }
+}
 
-  function add(x,y,z,color,size,seed){
-    particles.push({x,y,z,color,size,seed});
+function build(){
+ particles=[];
+ [5,7,9,11,13].forEach((n,l)=>{
+  for(let i=0;i<n;i++)petal(l,i,n);
+ });
+
+ // Сердцевина
+ for(let i=0;i<850;i++){
+  const t=i/850,a=t*TAU*5,r=.02+t*.2;
+  add(Math.cos(a)*r,Math.sin(a)*r,.35-t*.2,
+      i%3===0?"#ffe3ec":"#f18baa",5.8,a);
+ }
+
+ // Стебель
+ for(let i=0;i<100;i++){
+  const t=i/100,x=.025*Math.sin(t*3),z=-1.3+t*1.35;
+  add(x,0,z,"#57964c",5.5,t);
+  add(x+.025,.015,z,"#83b86c",4.8,t);
+ }
+
+ // Листья
+ for(const side of [-1,1]){
+  for(let i=0;i<65;i++){
+   const t=i/65;
+   for(let j=0;j<7;j++){
+    const v=j/6*2-1;
+    const spread=Math.sin(Math.PI*t);
+    add(
+     side*(.08+t*.65),
+     v*.16*spread,
+     -.95+t*.2+Math.abs(v)*.05,
+     Math.abs(v)>.7?"#367343":"#75ad5c",
+     5,
+     t*3+v
+    );
+   }
   }
+ }
+}
 
-  function buildPetal(layer,index,count){
-    const angle=index/count*TAU + layer*0.29;
-    const cfg=[
-      {base:0.00,len:0.52,width:0.30,z:0.24,rows:24,cols:18},
-      {base:0.10,len:0.67,width:0.35,z:0.15,rows:25,cols:20},
-      {base:0.22,len:0.78,width:0.39,z:0.07,rows:26,cols:21},
-      {base:0.34,len:0.82,width:0.40,z:-0.01,rows:27,cols:22},
-      {base:0.44,len:0.78,width:0.36,z:-0.07,rows:27,cols:22}
-    ][layer];
+function draw(now){
+ requestAnimationFrame(draw);
+ const t=(now-start)/1000;
 
-    for(let a=0;a<cfg.rows;a++){
-      const u=(a+0.5)/cfg.rows;
-      for(let b=0;b<cfg.cols;b++){
-        const v=((b+0.5)/cfg.cols)*2-1;
-        const edge=Math.abs(v);
-        const s=Math.sin(Math.PI*u);
-        const r=cfg.base+cfg.len*u;
-        const tangent=v*cfg.width*s;
-        const x=r*Math.cos(angle)-tangent*Math.sin(angle);
-        const y=r*Math.sin(angle)+tangent*Math.cos(angle);
+ // Полный оборот за ~12 секунд
+ const rotation=t*.52;
+ const tilt=-.20+Math.sin(t*.7)*.035;
+ const sway=Math.sin(t*1.3)*.018;
 
-        // Куполообразная поверхность и загнутые края лепестка
-        const z=cfg.z + 0.13*s - 0.12*edge*edge*s
-                + 0.11*Math.pow(u,3)*edge*edge;
-        const light=0.5+0.5*Math.cos(angle-0.8)+0.15*Math.sin(u*8);
-        let color;
-        if(layer===0) color=light>0.65 ? "#ffe0e9" : "#f7a8bf";
-        else if(light>0.9 && edge<0.7) color="#ffe1eb";
-        else if(light>0.45) color=edge>0.82 ? "#a92e55" : "#ed86a5";
-        else color=edge>0.78 ? "#70203d" : "#c84c75";
+ const c=Math.cos(rotation),s=Math.sin(rotation);
+ const ct=Math.cos(tilt),st=Math.sin(tilt);
 
-        add(x,y,z,color,6.1+hash(layer*100000+index*1000+a*31+b)*1.6,
-            hash(layer*70000+index*3000+a*71+b));
-      }
-    }
-  }
+ ctx.fillStyle="#030205";
+ ctx.fillRect(0,0,W,H);
 
-  function buildStem(){
-    for(let i=0;i<105;i++){
-      const t=i/104;
-      const z=-1.52+t*1.52;
-      const x=0.035*Math.sin(t*3.2);
-      for(let j=0;j<3;j++){
-        const a=j*TAU/3;
-        add(x+Math.cos(a)*0.025,Math.sin(a)*0.025,z,
-            j===0?"#8abf70":"#477d48",5.5,hash(i*9+j));
-      }
-    }
-    // Два листа с заострёнными концами
-    for(const side of [-1,1]){
-      for(let i=0;i<65;i++){
-        const u=(i+0.5)/65;
-        for(let j=0;j<9;j++){
-          const v=j/8*2-1;
-          const spread=Math.sin(Math.PI*u);
-          const x=side*(0.08+0.73*u);
-          const y=v*0.19*spread;
-          const z=-0.96+0.27*u+0.08*(1-Math.abs(v));
-          add(x,y,z,Math.abs(v)>.72?"#397448":"#6da85b",
-              5.2,hash(side*10000+i*13+j));
-        }
-      }
-    }
-  }
+ const scale=Math.min(W,H)*.39;
+ const cx=W/2,cy=H*.51;
 
-  function build(){
-    particles=[];
-    const counts=[5,7,9,11,13];
-    counts.forEach((n,layer)=>{
-      for(let i=0;i<n;i++) buildPetal(layer,i,n);
-    });
-    // Внутренний плотный бутон — короткие закрученные лепестки
-    for(let i=0;i<950;i++){
-      const t=i/950;
-      const a=t*TAU*5.2;
-      const r=0.035+0.22*t;
-      const x=Math.cos(a)*r, y=Math.sin(a)*r;
-      const z=0.43-0.23*t+0.025*Math.sin(a*2);
-      add(x,y,z,t%0.17<0.085?"#ffe3ec":"#f18baa",6.4,hash(i+812));
-    }
-    buildStem();
-  }
+ const glow=ctx.createRadialGradient(cx,cy,5,cx,cy,scale);
+ glow.addColorStop(0,"rgba(190,40,90,.16)");
+ glow.addColorStop(1,"rgba(0,0,0,0)");
+ ctx.fillStyle=glow;
+ ctx.fillRect(0,0,W,H);
 
-  function resize(){
-    dpr=Math.min(window.devicePixelRatio||1,2);
-    w=window.innerWidth; h=window.innerHeight;
-    canvas.width=Math.round(w*dpr);
-    canvas.height=Math.round(h*dpr);
-    ctx.setTransform(dpr,0,0,dpr,0,0);
-    build();
-  }
+ const list=[];
 
-  function draw(now){
-    requestAnimationFrame(draw);
-    const t=(now-start)/1000;
-    const rot=t*0.24;
-    const tilt=-0.18+Math.sin(t*0.45)*0.035;
-    const cr=Math.cos(rot), sr=Math.sin(rot);
-    const ct=Math.cos(tilt), st=Math.sin(tilt);
-    const scale=Math.min(w,h)*0.37;
-    const cx=w*0.5, cy=h*0.51;
+ for(const p of particles){
+  // Поворот вокруг вертикальной оси
+  const x=p.x*c-p.y*s;
+  const depth=p.x*s+p.y*c;
 
-    ctx.fillStyle="#030205";
-    ctx.fillRect(0,0,w,h);
+  // Небольшое движение лепестков
+  const movement=Math.sin(t*1.5+p.phase)*sway;
+  const y=p.y+movement;
 
-    // Небольшое мягкое свечение за цветком
-    const glow=ctx.createRadialGradient(cx,cy-scale*0.18,2,cx,cy-scale*0.18,scale*1.05);
-    glow.addColorStop(0,"rgba(154,35,77,0.13)");
-    glow.addColorStop(1,"rgba(3,2,5,0)");
-    ctx.fillStyle=glow;
-    ctx.fillRect(0,0,w,h);
+  // Наклон камеры и перспектива
+  const py=y*ct-p.z*st;
+  const pz=y*st+p.z*ct;
+  const perspective=3/(3+depth*.45);
 
-    const list=[];
-    for(const p of particles){
-      const x1=p.x*cr-p.y*sr;
-      const y1=p.x*sr+p.y*cr;
-      const z1=p.z;
-      const y2=y1*ct-z1*st;
-      const z2=y1*st+z1*ct;
-      const persp=2.8/(2.8+z2*0.18);
-      const pulse=0.94+0.06*Math.sin(now*0.0017+p.seed*18);
-      list.push({
-        x:cx+x1*scale*persp,
-        y:cy-y2*scale*persp,
-        z:z2,
-        size:p.size*persp,
-        color:p.color,
-        alpha:pulse
-      });
-    }
-    list.sort((a,b)=>a.z-b.z);
+  list.push({
+   x:cx+x*scale*perspective,
+   y:cy-py*scale*perspective,
+   z:depth,
+   size:p.size*perspective,
+   color:p.color,
+   alpha:.88+.12*Math.sin(t*2+p.phase)
+  });
+ }
 
-    for(const p of list){
-      ctx.save();
-      ctx.globalAlpha=p.alpha;
-      ctx.font=`600 ${p.size}px Arial, sans-serif`;
-      ctx.textAlign="center";
-      ctx.textBaseline="middle";
-      ctx.fillStyle=p.color;
-      ctx.shadowColor=p.color;
-      ctx.shadowBlur=2.2;
-      ctx.fillText(WORD,p.x,p.y);
-      ctx.restore();
-    }
-  }
+ list.sort((a,b)=>a.z-b.z);
 
-  window.addEventListener("resize",resize,{passive:true});
-  resize();
-  requestAnimationFrame(draw);
-})();
+ for(const p of list){
+  ctx.save();
+  ctx.globalAlpha=p.alpha;
+  ctx.font=`600 ${p.size}px Arial`;
+  ctx.textAlign="center";
+  ctx.textBaseline="middle";
+  ctx.fillStyle=p.color;
+  ctx.shadowColor=p.color;
+  ctx.shadowBlur=2;
+  ctx.fillText(WORD,p.x,p.y);
+  ctx.restore();
+ }
+}
+
+window.addEventListener("resize",resize);
+resize();
+requestAnimationFrame(draw);
 </script>
 </body>
 </html>
