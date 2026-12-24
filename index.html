@@ -8,14 +8,22 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
-      width: 100%; height: 100%;
+      width: 100%;
+      height: 100%;
       background: #07070a;
       overflow: hidden;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
-    canvas { display: block; width: 100vw; height: 100vh; }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
     .hud {
-      position: fixed; left: 12px; right: 12px; bottom: 12px;
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
       background: rgba(16, 16, 22, 0.86);
       border: 1px solid rgba(255, 255, 255, 0.09);
       border-radius: 10px;
@@ -32,39 +40,102 @@
   <canvas id="c"></canvas>
   <div class="hud" id="hud"><span>bloom.py</span> · rendering ASCII rose</div>
   <script>
-    const tg = window.Telegram && window.Telegram.WebApp;
-    if (tg) { tg.ready(); tg.expand(); }
+    (function () {
+      const tg = window.Telegram && window.Telegram.WebApp;
+      if (tg) {
+        try {
+          tg.ready();
+          tg.expand();
+        } catch (_) {}
+      }
 
-    const params = new URLSearchParams(location.search);
-    const phrase = (params.get('text') || 'для тебя ') + ' ';
-    const toName = params.get('to');
-    if (toName) {
-      document.getElementById('hud').innerHTML = `<span>bloom.py</span> · for ${escapeHtml(toName)}`;
-    }
+      const params = new URLSearchParams(location.search);
+      const rawPhrase = (params.get('text') || 'для тебя').trim() || 'для тебя';
+      const phrase = rawPhrase + ' ';
+      const toName = params.get('to');
+      const hudEl = document.getElementById('hud');
 
-    function escapeHtml(s) {
-      return s.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-    }
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, function (m) {
+          return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m];
+        });
+      }
 
-    const canvas = document.getElementById('c');
-    const ctx = canvas.getContext('2d');
-    let w = 0, h = 0, dpr = 1;
+      if (toName && hudEl) {
+        hudEl.innerHTML = '<span>bloom.py</span> · for ' + escapeHtml(toName);
+      }
 
-    function resize() {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      w = window.innerWidth;
-      h = window.innerHeight;
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
-    addEventListener('resize', resize);
-    resize();
+      const canvas = document.getElementById('c');
+      const ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
+      if (!canvas || !ctx) {
+        if (hudEl) hudEl.textContent = 'Canvas недоступен в этом браузере';
+        return;
+      }
 
-    const cols = 64, rows = 42;
-    const particles = [];
+      let w = 360;
+      let h = 640;
+      let dpr = 1;
 
-    function spawnBurst(cx, cy) {
-      particles.length = 0;
-      for (let i = 0; i < 180; i++) {
-        const a = Math.random() * Math.
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        w = Math.max(240, window.innerWidth || document.documentElement.clientWidth || 360);
+        h = Math.max(320, window.innerHeight || document.documentElement.clientHeight || 640);
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      window.addEventListener('resize', resize);
+      resize();
+
+      const cols = 42;
+      const rows = 54;
+      const particles = [];
+
+      function spawnBurst(cx, cy) {
+        particles.length = 0;
+        for (let i = 0; i < 160; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const sp = 0.8 + Math.random() * 3.2;
+          particles.push({
+            x: cx + (Math.random() - 0.5) * 48,
+            y: cy + (Math.random() - 0.5) * 48,
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp - 0.6,
+            alpha: 1,
+            ch: phrase[i % phrase.length],
+            hue: 325 + Math.random() * 25
+          });
+        }
+      }
+
+      const start = performance.now();
+      let burstDone = false;
+
+      function frame(now) {
+        const t = (now - start) / 1000;
+        const cycle = t % 13;
+
+        ctx.fillStyle = 'rgba(7, 7, 10, 0.30)';
+        ctx.fillRect(0, 0, w, h);
+
+        const cellW = w / cols;
+        const cellH = h / rows;
+        const fs = Math.max(9, Math.min(cellW * 1.05, cellH * 0.95));
+        ctx.font = fs + 'px monospace';
+        ctx.textBaseline = 'top';
+
+        if (cycle < 9.5) {
+          burstDone = false;
+          const bloom = Math.min(1, 0.38 + cycle / 3.2);
+          const rot = t * 0.45;
+          const minSide = Math.min(w, h);
+          const rx = minSide * 0.44;
+          const ry = minSide * 0.44;
+          const cx = w * 0.5;
+          const cy = h * 0.46;
+
+          for (let y = 0; y < rows; y++) {
+            const py = y * cellH;
+            const ny = (py - cy) / ry;
+            for (let x =
