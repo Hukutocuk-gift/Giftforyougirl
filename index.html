@@ -1,177 +1,104 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Для тебя</title>
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-html,body{width:100%;height:100%;overflow:hidden;background:#030205}
-canvas{width:100%;height:100%;display:block}
-</style>
-</head>
-<body>
-<canvas id="canvas"></canvas>
-<script>
-const canvas=document.getElementById("canvas");
-const ctx=canvas.getContext("2d");
-const WORD="для тебя";
-const TAU=Math.PI*2;
-let W,H,D,particles=[];
-let start=performance.now();
+cat > bloom.py << 'EOF'
+import math
+import sys
+import time
 
-function resize(){
- D=Math.min(devicePixelRatio||1,2);
- W=innerWidth;H=innerHeight;
- canvas.width=W*D;canvas.height=H*D;
- ctx.setTransform(D,0,0,D,0,0);
- build();
-}
+WIDTH = 60
+HEIGHT = 26
+FPS = 10
+TEXT = "для тебя"
+STAR = "*"
+BASE_COLOR = (255, 60, 140)
+DIM_COLOR = (120, 30, 70)
+BG = (0, 0, 0)
 
-function rand(n){
- let x=Math.sin(n*127.1+311.7)*43758.5453;
- return x-Math.floor(x);
-}
+RESET = "\033[0m"
+HIDE_CURSOR = "\033[?25l"
+SHOW_CURSOR = "\033[?25h"
+CLEAR = "\033[2J\033[H"
 
-function add(x,y,z,color,size,phase){
- particles.push({x,y,z,color,size,phase});
-}
+def rgb(r, g, b):
+    return f"\033[38;2;{r};{g};{b}m"
 
-function petal(layer,index,count){
- const angle=index/count*TAU+layer*.31;
- const lengths=[.34,.49,.63,.75,.80];
- const widths=[.24,.29,.34,.37,.35];
- const height=[.30,.20,.10,.02,-.04];
- for(let i=0;i<27;i++){
-  const u=(i+.5)/27;
-  for(let j=0;j<19;j++){
-   const v=(j/18-.5)*2;
-   const spread=Math.sin(Math.PI*u);
-   const r=.07+lengths[layer]*u;
-   const side=v*widths[layer]*spread;
-   const x=Math.cos(angle)*r-Math.sin(angle)*side;
-   const y=Math.sin(angle)*r+Math.cos(angle)*side;
-   const z=height[layer]+spread*.12-Math.abs(v)*.07+u*u*.05;
-   const edge=Math.abs(v);
-   let color;
-   if(layer===0) color=edge>.6?"#f58eae":"#ffd4e1";
-   else if(edge>.85) color="#a52c55";
-   else if(Math.sin(angle+u*5)>0) color="#ffb5cc";
-   else color="#df648b";
-   add(x,y,z,color,5.6+rand(layer*10000+i*100+j)*1.5,angle+u);
-  }
- }
-}
+def heart_implicit(x, y):
+    return (x * x + y * y - 1)  3 - x * x * (y  3)
 
-function build(){
- particles=[];
- [5,7,9,11,13].forEach((n,l)=>{
-  for(let i=0;i<n;i++)petal(l,i,n);
- });
+def in_heart(x, y, scale=1.0, pulse=1.0):
+    x /= scale * pulse
+    y /= scale * pulse
+    y += 0.15
+    return heart_implicit(x, y) <= 0
 
- // Сердцевина
- for(let i=0;i<850;i++){
-  const t=i/850,a=t*TAU*5,r=.02+t*.2;
-  add(Math.cos(a)*r,Math.sin(a)*r,.35-t*.2,
-      i%3===0?"#ffe3ec":"#f18baa",5.8,a);
- }
+def rotate(phi, x, y):
+    c, s = math.cos(phi), math.sin(phi)
+    return x * c - y * s, x * s + y * c
 
- // Стебель
- for(let i=0;i<100;i++){
-  const t=i/100,x=.025*Math.sin(t*3),z=-1.3+t*1.35;
-  add(x,0,z,"#57964c",5.5,t);
-  add(x+.025,.015,z,"#83b86c",4.8,t);
- }
+def shade(normal, lo=-0.70, hi=0.55):
+    t = (normal - lo) / (hi - lo)
+    return max(0.0, min(1.0, t))
 
- // Листья
- for(const side of [-1,1]){
-  for(let i=0;i<65;i++){
-   const t=i/65;
-   for(let j=0;j<7;j++){
-    const v=j/6*2-1;
-    const spread=Math.sin(Math.PI*t);
-    add(
-     side*(.08+t*.65),
-     v*.16*spread,
-     -.95+t*.2+Math.abs(v)*.05,
-     Math.abs(v)>.7?"#367343":"#75ad5c",
-     5,
-     t*3+v
-    );
-   }
-  }
- }
-}
+def build_frame(t):
+    pulse = 1.0 + 0.08 * math.sin(t * 2.2)
+    phi = 0.25 * math.sin(t * 0.7)
+    tilt = 0.10 * math.sin(t * 1.3)
 
-function draw(now){
- requestAnimationFrame(draw);
- const t=(now-start)/1000;
+    chars = [[(" ", BG, BG) for _ in range(WIDTH)] for _ in range(HEIGHT)]
 
- // Полный оборот за ~12 секунд
- const rotation=t*.52;
- const tilt=-.20+Math.sin(t*.7)*.035;
- const sway=Math.sin(t*1.3)*.018;
+    for row in range(HEIGHT):
+        for col in range(WIDTH):
+            x = (col - WIDTH / 2) / (WIDTH / 2) * 1.6
+            y = (HEIGHT / 2 - row) / (HEIGHT / 2) * 1.25
 
- const c=Math.cos(rotation),s=Math.sin(rotation);
- const ct=Math.cos(tilt),st=Math.sin(tilt);
+            xr, yr = rotate(phi, x, y)
+            xr += tilt * yr
 
- ctx.fillStyle="#030205";
- ctx.fillRect(0,0,W,H);
+            if in_heart(xr, yr, scale=1.15, pulse=pulse):
+                d = math.sqrt(max(0.0, 1.0 - (xr * xr + yr * yr) / 2.0))
+                normal = -0.8 * xr + 0.9 * d - 0.35 * yr
+                s = shade(normal)
 
- const scale=Math.min(W,H)*.39;
- const cx=W/2,cy=H*.51;
+                idx = (row * WIDTH + col) % (len(TEXT) + 2)
+                ch = TEXT[idx] if idx < len(TEXT) else STAR
 
- const glow=ctx.createRadialGradient(cx,cy,5,cx,cy,scale);
- glow.addColorStop(0,"rgba(190,40,90,.16)");
- glow.addColorStop(1,"rgba(0,0,0,0)");
- ctx.fillStyle=glow;
- ctx.fillRect(0,0,W,H);
+                k = 0.55 + 0.45 * s
+                k *= 0.9 + 0.1 * math.sin(t * 3.0 + xr * 4 + yr * 3)
+                r = int(BASE_COLOR[0] * k)
+                g = int(BASE_COLOR[1] * k)
+                b = int(BASE_COLOR[2] * k)
+                if s < 0.18:
+                    r, g, b = DIM_COLOR
 
- const list=[];
+                chars[row][col] = (ch, (r, g, b), BG)
 
- for(const p of particles){
-  // Поворот вокруг вертикальной оси
-  const x=p.x*c-p.y*s;
-  const depth=p.x*s+p.y*c;
+    out = [CLEAR]
+    for row in range(HEIGHT):
+        line = []
+        last_fg = None
+        for col in range(WIDTH):
+            ch, fg, bg = chars[row][col]
+            if fg != last_fg:
+                line.append(rgb(*fg))
+                last_fg = fg
+            line.append(ch)
+        line.append(RESET)
+        out.append("".join(line))
+    return "\n".join(out)
 
-  // Небольшое движение лепестков
-  const movement=Math.sin(t*1.5+p.phase)*sway;
-  const y=p.y+movement;
+def main():
+    sys.stdout.write(HIDE_CURSOR)
+    sys.stdout.write("\033[40m")
+    t = 0.0
+    try:
+        while True:
+            sys.stdout.write(build_frame(t))
+            sys.stdout.flush()
+            time.sleep(1.0 / FPS)
+            t += 1.0 / FPS
+    except KeyboardInterrupt:
+        pass
+    finally:
+        sys.stdout.write(SHOW_CURSOR + RESET + "\n")
 
-  // Наклон камеры и перспектива
-  const py=y*ct-p.z*st;
-  const pz=y*st+p.z*ct;
-  const perspective=3/(3+depth*.45);
-
-  list.push({
-   x:cx+x*scale*perspective,
-   y:cy-py*scale*perspective,
-   z:depth,
-   size:p.size*perspective,
-   color:p.color,
-   alpha:.88+.12*Math.sin(t*2+p.phase)
-  });
- }
-
- list.sort((a,b)=>a.z-b.z);
-
- for(const p of list){
-  ctx.save();
-  ctx.globalAlpha=p.alpha;
-  ctx.font=`600 ${p.size}px Arial`;
-  ctx.textAlign="center";
-  ctx.textBaseline="middle";
-  ctx.fillStyle=p.color;
-  ctx.shadowColor=p.color;
-  ctx.shadowBlur=2;
-  ctx.fillText(WORD,p.x,p.y);
-  ctx.restore();
- }
-}
-
-window.addEventListener("resize",resize);
-resize();
-requestAnimationFrame(draw);
-</script>
-</body>
-</html>
+if name == "main":
+    main()
+EOF
