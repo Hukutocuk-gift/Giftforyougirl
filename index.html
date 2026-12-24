@@ -10,7 +10,7 @@
     html, body {
       width: 100%;
       height: 100%;
-      background: #050508;
+      background: #040406;
       overflow: hidden;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       touch-action: manipulation;
@@ -25,48 +25,49 @@
       left: 12px;
       right: 12px;
       bottom: 12px;
-      background: rgba(18, 19, 26, 0.88);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 14px;
+      background: rgba(18, 19, 25, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 16px;
       overflow: hidden;
       pointer-events: none;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
     }
     .code-head {
       display: flex;
       align-items: center;
-      gap: 6px;
+      justify-content: space-between;
       padding: 8px 12px;
       border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-      color: #9da0b5;
+      color: #9da2b8;
       font-size: 11px;
     }
-    .dot { width: 8px; height: 8px; border-radius: 50%; opacity: 0.85; }
+    .dots { display: flex; gap: 6px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; }
     .dot.r { background: #ff5f56; }
     .dot.y { background: #ffbd2e; }
     .dot.g { background: #27c93f; }
     .code-body {
       padding: 8px 12px 10px;
       font-size: 10.5px;
-      line-height: 1.45;
-      color: #aeb3c9;
+      line-height: 1.42;
+      color: #b7bdd4;
       white-space: pre;
       overflow: hidden;
     }
-    .code-body .kw { color: #ff79c6; }
-    .code-body .fn { color: #8be9fd; }
-    .code-body .num { color: #bd93f9; }
+    .kw { color: #ff79c6; }
+    .fn { color: #8be9fd; }
+    .num { color: #bd93f9; }
   </style>
 </head>
 <body>
   <canvas id="c"></canvas>
   <div class="code-card">
     <div class="code-head">
-      <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+      <div class="dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div>
       <span>bloom.py — main()</span>
+      <span>×</span>
     </div>
-    <div class="code-body"><span class="kw">for</span> layer <span class="kw">in</span> LAYERS:
-  p = <span class="fn">petal</span>(layer, u, v, bloom)
-  ch = WORD[(u + v * <span class="num">3</span>) % <span class="fn">len</span>(WORD)]</div>
+    <div class="code-body" id="codeView"></div>
   </div>
 
   <script>
@@ -76,8 +77,8 @@
         try {
           tg.ready();
           tg.expand();
-          tg.setBackgroundColor('#050508');
-          tg.setHeaderColor('#050508');
+          tg.setBackgroundColor('#040406');
+          tg.setHeaderColor('#040406');
         } catch (_) {}
       }
 
@@ -93,10 +94,19 @@
       const ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
       if (!canvas || !ctx) return;
 
-      let w = 360;
-      let h = 640;
-      let dpr = 1;
+      const codeView = document.getElementById('codeView');
+      const codeLines = [
+        '<span class="kw">def</span> <span class="fn">petal</span>(layer, i, u, v, bloom):',
+        '  phi = <span class="num">2</span> * pi * i / k + layer * <span class="num">0.07</span>',
+        '  tilt = mix(<span class="num">0.06</span>, <span class="num">0.30</span> + layer * <span class="num">0.21</span>, bloom)',
+        '<span class="kw">def</span> <span class="fn">shade</span>(normal, light=(<span class="num">-0.45</span>, <span class="num">-0.70</span>, <span class="num">0.55</span>)):',
+        '  diffuse = max(<span class="num">0.0</span>, dot(normal, light))',
+        '  <span class="kw">return</span> <span class="num">0.10</span> + <span class="num">0.78</span> * diffuse + rim',
+        '<span class="kw">for</span> layer <span class="kw">in</span> LAYERS:',
+        '  ch = WORD[(x + y * <span class="num">3</span>) % <span class="fn">len</span>(WORD)]'
+      ];
 
+      let w = 360, h = 640, dpr = 1;
       function resize() {
         dpr = Math.min(window.devicePixelRatio || 1, 2);
         w = Math.max(240, window.innerWidth || document.documentElement.clientWidth || 360);
@@ -108,51 +118,54 @@
       resize();
       window.addEventListener('resize', resize);
 
-      function clamp01(x) {
-        return x < 0 ? 0 : x > 1 ? 1 : x;
-      }
-      function smoothstep(edge0, edge1, x) {
-        const t = clamp01((x - edge0) / (edge1 - edge0));
-        return t * t * (3 - 2 * t);
+      function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+      function mix(a, b, t) { return a + (b - a) * t; }
+      function ease(x) {
+        x = clamp01(x);
+        return x * x * (3 - 2 * x);
       }
 
+      // Слои лепестков (от бутона к внешним лепесткам)
       const LAYERS = [
-        { count: 5, rScale: 0.28, cup: 0.42, phase: 0.0 },
-        { count: 6, rScale: 0.48, cup: 0.34, phase: 0.8 },
-        { count: 7, rScale: 0.68, cup: 0.24, phase: 1.7 },
-        { count: 8, rScale: 0.86, cup: 0.14, phase: 2.5 },
-        { count: 9, rScale: 1.00, cup: 0.05, phase: 3.3 }
+        { k: 5,  len: 0.34, cup: 0.55, zOff: -0.15 },
+        { k: 6,  len: 0.52, cup: 0.42, zOff: -0.06 },
+        { k: 7,  len: 0.70, cup: 0.28, zOff: 0.04  },
+        { k: 8,  len: 0.86, cup: 0.14, zOff: 0.14  },
+        { k: 9,  len: 1.00, cup: 0.04, zOff: 0.24  }
       ];
 
-      const points = [];
-      for (let li = 0; li < LAYERS.length; li++) {
-        const L = LAYERS[li];
+      // Предрасчёт сетки лепестков (в плоскости XY с лёгким объёмом по Z)
+      const samples = [];
+      for (let layer = 0; layer < LAYERS.length; layer++) {
+        const L = LAYERS[layer];
         const uSteps = 12;
-        const vSteps = 9;
-        for (let i = 0; i < L.count; i++) {
-          const baseAngle = (i / L.count) * Math.PI * 2 + L.phase;
+        const vSteps = 10;
+        for (let i = 0; i < L.k; i++) {
+          const basePhi = (i / L.k) * Math.PI * 2 + layer * 0.42;
           for (let ui = 0; ui < uSteps; ui++) {
-            const u = (ui / (uSteps - 1)) * 2 - 1;
+            const u = (ui / (uSteps - 1)) * 2 - 1; // -1..1 поперек лепестка
+            const widthProfile = Math.sin(Math.acos(clamp01(Math.abs(u))) || 0);
+            const env = Math.pow(Math.max(0, 1 - u * u), 0.55);
             for (let vi = 0; vi < vSteps; vi++) {
-              const v = vi / (vSteps - 1);
-              const petalWidth = Math.cos(u * Math.PI * 0.5);
-              const r = L.rScale * (0.18 + 0.82 * v) * (0.55 + 0.45 * petalWidth);
-              const theta = baseAngle + u * (0.52 - 0.14 * v);
-              const x = Math.cos(theta) * r;
-              const z = Math.sin(theta) * r;
-              const rim = Math.pow(v, 1.8) * (1 - 0.35 * u * u);
-              const y = -L.cup * (1 - v) + rim * 0.42 - Math.abs(u) * 0.08 * v;
+              const v = vi / (vSteps - 1); // 0..1 от центра к краю
+              const r = L.len * (0.14 + 0.86 * v) * (0.52 + 0.48 * env);
+              const angle = basePhi + u * mix(0.55, 0.22, v);
+              const lx = Math.cos(angle) * r;
+              const ly = Math.sin(angle) * r;
+              const lz = L.zOff + (v * v - 0.35) * L.cup - Math.abs(u) * 0.10 * v;
 
-              points.push({
-                li,
+              samples.push({
+                layer,
+                i,
                 ui,
                 vi,
-                x,
-                y,
-                z,
-                vx: (Math.random() - 0.5) * 1.4,
-                vy: -0.4 - Math.random() * 1.1,
-                vz: (Math.random() - 0.5) * 1.4,
+                lx,
+                ly,
+                lz,
+                v,
+                env,
+                vx: (Math.random() - 0.5) * 1.1,
+                vy: -0.35 - Math.random() * 0.9,
                 phase: Math.random() * Math.PI * 2
               });
             }
@@ -160,119 +173,131 @@
         }
       }
 
-      const lx = -0.45, ly = -0.70, lz = 0.55;
-      const lLen = Math.hypot(lx, ly, lz);
-      const LIGHT_DIR = [lx / lLen, ly / lLen, lz / lLen];
+      const LIGHT = (() => {
+        const x = -0.45, y = -0.70, z = 0.55;
+        const n = Math.hypot(x, y, z);
+        return [x / n, y / n, z / n];
+      })();
 
-      const CYCLE = 18.5;
+      const CYCLE = 16.0;
       const t0 = performance.now();
-      let manualOffset = 0;
-
-      canvas.addEventListener('pointerdown', function () {
-        const elapsed = (performance.now() - t0) / 1000 + manualOffset;
-        const mod = elapsed % CYCLE;
-        if (mod > 13.5) {
-          manualOffset += CYCLE - mod;
-        }
-      });
+      let lastCodeIdx = -1;
 
       function frame(now) {
-        const t = ((now - t0) / 1000 + manualOffset) % CYCLE;
+        const t = ((now - t0) / 1000) % CYCLE;
 
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = '#050508';
+        // Обновляем бегущую строку кода в карточке раз в ~1.6с
+        const codeIdx = Math.floor(t / 1.8) % codeLines.length;
+        if (codeIdx !== lastCodeIdx && codeView) {
+          lastCodeIdx = codeIdx;
+          const slice = [
+            codeLines[codeIdx],
+            codeLines[(codeIdx + 1) % codeLines.length],
+            codeLines[(codeIdx + 2) % codeLines.length]
+          ];
+          codeView.innerHTML = slice.join('\n');
+        }
+
+        ctx.fillStyle = '#040406';
         ctx.fillRect(0, 0, w, h);
 
-        const bloom = smoothstep(0.4, 4.8, t);
-        const dissolve = smoothstep(14.2, 18.0, t);
-        const yaw = t * 0.38 + bloom * 0.6;
+        const bloom = ease((t - 0.4) / 4.2);
+        const dissolve = ease((t - 11.4) / 3.8);
+        const yaw = t * 0.26;
         const cosY = Math.cos(yaw);
         const sinY = Math.sin(yaw);
 
         const cx = w * 0.5;
-        const cy = h * 0.40;
-        const scale = Math.min(w * 0.42, h * 0.24) * (0.35 + 0.65 * bloom);
+        const cy = h * 0.39;
+        const radius = Math.min(w * 0.42, h * 0.25) * mix(0.28, 1.0, bloom);
 
-        // Мягкая аура под бутоном
-        const glow = ctx.createRadialGradient(cx, cy, scale * 0.05, cx, cy, scale * 1.25);
-        glow.addColorStop(0, `rgba(255, 80, 165, ${0.24 * (1 - dissolve * 0.7)})`);
-        glow.addColorStop(0.55, `rgba(180, 30, 100, ${0.08 * (1 - dissolve * 0.7)})`);
-        glow.addColorStop(1, 'rgba(5, 5, 8, 0)');
+        // Сетка ячеек, чтобы буквы не накладывались в кашу (как псевдо-ASCII)
+        const cell = Math.max(7, Math.min(11, Math.round(radius * 0.062)));
+        const gridCols = Math.ceil(w / cell);
+        const gridRows = Math.ceil(h / cell);
+        const zbuf = new Float32Array(gridCols * gridRows);
+        zbuf.fill(9999);
+
+        // Мягкое свечение позади цветка
+        const glow = ctx.createRadialGradient(cx, cy, radius * 0.05, cx, cy, radius * 1.25);
+        glow.addColorStop(0, `rgba(255, 55, 150, ${0.22 * (1 - dissolve * 0.8)})`);
+        glow.addColorStop(1, 'rgba(4, 4, 6, 0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(cx, cy, scale * 1.25, 0, Math.PI * 2);
+        ctx.arc(cx, cy, radius * 1.25, 0, Math.PI * 2);
         ctx.fill();
 
-        const projected = new Array(points.length);
-        for (let i = 0; i < points.length; i++) {
-          const p = points[i];
-          const layerDelay = smoothstep(p.li * 0.12, p.li * 0.12 + 0.55, bloom);
-          const radScale = 0.25 + 0.75 * layerDelay;
+        const glyphs = [];
 
-          let px = p.x * radScale;
-          let py = p.y * radScale;
-          let pz = p.z * radScale;
+        for (let idx = 0; idx < samples.length; idx++) {
+          const s = samples[idx];
+          const layerBloom = ease((bloom * 1.35) - s.layer * 0.14);
+          if (layerBloom <= 0.01) continue;
+
+          const scaleL = mix(0.18, 1.0, layerBloom);
+          let x3 = s.lx * scaleL;
+          let y3 = s.ly * scaleL;
+          let z3 = s.lz * scaleL;
 
           if (dissolve > 0) {
             const d = dissolve * dissolve;
-            px += p.vx * d * 1.35;
-            py += p.vy * d * 1.35 + Math.sin(t * 3 + p.phase) * 0.08 * d;
-            pz += p.vz * d * 1.35;
+            x3 += s.vx * d * 0.9;
+            y3 += (s.vy * d * 0.9) + Math.sin(t * 2.5 + s.phase) * 0.06 * d;
           }
 
-          const rx = px * cosY - pz * sinY;
-          const rz = px * sinY + pz * cosY;
-          const ry = py;
+          // Лёгкий 3D поворот вокруг Y (без превращения в конус)
+          const rx = x3 * cosY - z3 * sinY;
+          const rz = x3 * sinY + z3 * cosY;
+          const ry = y3;
 
-          const persp = 2.4 / (2.4 + rz);
-          const sx = cx + rx * scale * persp;
-          const sy = cy + ry * scale * persp;
+          const sx = cx + rx * radius;
+          const sy = cy + ry * radius;
 
-          const nLen = Math.hypot(rx, ry - 0.2, rz + 0.5) || 1;
-          const nx = rx / nLen;
-          const ny = (ry - 0.2) / nLen;
-          const nz = (rz + 0.5) / nLen;
-          const ndotl = Math.max(0, nx * LIGHT_DIR[0] + ny * LIGHT_DIR[1] + nz * LIGHT_DIR[2]);
-          const rim = Math.pow(clamp01(1 - Math.abs(nx)), 2.2) * 0.35;
-          const light = clamp01(0.18 + ndotl * 0.76 + rim);
+          const gx = Math.floor(sx / cell);
+          const gy = Math.floor(sy / cell);
+          if (gx < 0 || gx >= gridCols || gy < 0 || gy >= gridRows) continue;
 
-          projected[i] = {
-            sx,
-            sy,
-            rz,
-            persp,
-            light,
-            alpha: (1 - dissolve * 0.92) * (0.35 + 0.65 * layerDelay),
-            ch: WORD[(p.ui + p.vi * 3 + p.li * 5) % WORD.length]
+          const gi = gy * gridCols + gx;
+          // Приоритет передних и более раскрытых лепестков
+          const depthKey = rz - s.layer * 0.08;
+          if (dissolve < 0.25 && depthKey > zbuf[gi] + 0.12) continue;
+          if (depthKey < zbuf[gi]) zbuf[gi] = depthKey;
+
+          // Освещение (diffuse + rim)
+          const nLen = Math.hypot(rx * 0.8, ry * 0.8, 0.75 + rz * 0.4) || 1;
+          const nx = (rx * 0.8) / nLen;
+          const ny = (ry * 0.8) / nLen;
+          const nz = (0.75 + rz * 0.4) / nLen;
+          const ndotl = Math.max(0, nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]);
+          const rim = Math.pow(clamp01(1 - Math.abs(nx * 0.7)), 2.0) * 0.35;
+          const shade = clamp01(0.14 + ndotl * 0.78 + rim + s.v * 0.12);
+
+          const ch = WORD[(gx + gy * 3 + s.layer * 2) % WORD.length];
+          const alpha = (1 - dissolve * 0.94) * clamp01(0.45 + layerBloom * 0.55);
+
+          glyphs[gi] = {
+            x: gx * cell + cell * 0.5,
+            y: gy * cell + cell * 0.5,
+            ch,
+            shade,
+            alpha
           };
         }
 
-        projected.sort(function (a, b) { return b.rz - a.rz; });
-
-        const baseFont = Math.max(8, Math.min(13, Math.round(scale * 0.095)));
+        ctx.font = `700 ${cell}px monospace`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
 
-        for (let i = 0; i < projected.length; i++) {
-          const pt = projected[i];
-          if (pt.alpha <= 0.02) continue;
+        for (let i = 0; i < glyphs.length; i++) {
+          const g = glyphs[i];
+          if (!g || g.alpha <= 0.02) continue;
 
-          const fs = Math.max(7, baseFont * (0.75 + 0.35 * pt.persp));
-          ctx.font = '600 ' + fs.toFixed(1) + 'px monospace';
-
-          const hue = 334 + pt.light * 16;
-          const sat = 92 - Math.max(0, (pt.light - 0.78) * 140);
-          const lum = 22 + pt.light * 64;
-          ctx.fillStyle = 'hsla(' + hue.toFixed(1) + ', ' + sat.toFixed(1) + '%, ' + lum.toFixed(1) + '%, ' + pt.alpha.toFixed(3) + ')';
-
-          if (pt.light > 0.72) {
-            ctx.shadowColor = 'rgba(255, 110, 190, 0.7)';
-            ctx.shadowBlur = 6;
-          } else {
-            ctx.shadowBlur = 0;
-          }
-
-          ctx.fillText(pt.ch, pt.sx, pt.sy);
+          // От тёмно-бордового к розовому и светлым бликам
+          const hue = 330 + g.shade * 18;
+          const sat = 95 - Math.max(0, (g.shade - 0.82) * 180);
+          const lum = 20 + g.shade * 66;
+          ctx.fillStyle = `hsla(${hue.toFixed(0)}, ${sat.toFixed(0)}%, ${lum.toFixed(0)}%, ${g.alpha.toFixed(2)})`;
+          ctx.fillText(g.ch, g.x, g.y);
         }
 
         requestAnimationFrame(frame);
